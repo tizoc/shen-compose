@@ -233,12 +233,16 @@
 \\ Index the replacement templates by exact, unexpanded expression.
 (define expression-edits
   [] [] -> []
-  [[match X] [with Y] | Rest] [_ [_ _ _ Node] | Ns] ->
+  [[match X] | Rest] Ns -> (expression-edits [[match 1 X] | Rest] Ns)
+  [[match N _] | _] _ ->
+    (error "expected a positive match count, got ~S" N)
+    where (not (and (number? N) (integer? N) (> N 0)))
+  [[match N X] [with Y] | Rest] [_ [_ _ _ Node] | Ns] ->
     (let More (expression-edits Rest Ns)
       (if (empty? (assoc X More))
-          [[X Y Node] | More]
+          [[X N Y Node] | More]
           (error "duplicate expression match ~S" X)))
-  _ _ -> (error "expected (match EXPR) (with EXPR) pairs"))
+  _ _ -> (error "expected (match [COUNT] EXPR) (with EXPR) pairs"))
 
 \\ Collect positions in source order before changing anything. Descend
 \\ through synthesized list nodes, but only match written expressions.
@@ -253,13 +257,17 @@
 
 (define check-sites
   [] _ -> true
-  [[X | _] | Edits] Sites ->
-    (do (unique-site X Sites) (check-sites Edits Sites)))
+  [[X N | _] | Edits] Sites ->
+    (let Found (site-count X Sites 0)
+      (cases (= Found N) (check-sites Edits Sites)
+             (= N 1) (if (= Found 0) (error "no matching expression ~S" X)
+                                     (error "ambiguous expression ~S" X))
+             true (error "expected ~A matches for ~S, found ~A" N X Found))))
 
-(define unique-site
-  X [] -> (error "no matching expression ~S" X)
-  X [[X | _] | Sites] -> (if (empty? (assoc X Sites)) true (error "ambiguous expression ~S" X))
-  X [_ | Sites] -> (unique-site X Sites))
+(define site-count
+  _ [] N -> N
+  X [[X | _] | Sites] N -> (site-count X Sites (+ N 1))
+  X [_ | Sites] N -> (site-count X Sites N))
 
 \\ Parentheses can separate adjacent atoms. Preserve that boundary
 \\ when replacing a parenthesized form with an atom.
@@ -283,7 +291,7 @@
           (join-expression (Render X Start End) (splice-expressions End To Rest Render)))))
 
 (define render-expression
-  [_ Template [From To | Children]] Start End ->
+  [_ _ Template [From To | Children]] Start End ->
     (let Markers (expression-sites [[[original-expression]]] [Template] [[From To | Children]])
       (splice-expressions From To Markers (/. X A B (between Start End))))
     where (cons? From)

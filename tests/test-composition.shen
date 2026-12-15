@@ -246,6 +246,19 @@
 (test.reject ambiguous-expression
   (freeze (test.splice "(package shen [] (define f X -> (pair (g X) (g X))))"
                        "(replace-expressions f (match (g X)) (with a))")))
+(test.equal counted-expression
+  (test.bytes "(define f X -> (pair (h (g X)) (h (g  X))))")
+  (test.splice "(define f X -> (pair (g X) (g  X)))"
+               "(replace-expressions f (match 2 (g X)) (with (h (original-expression))))"))
+(test.reject too-few-sites
+  (freeze (test.expressions "(replace-expressions f (match 2 (g X)) (with a))")))
+(test.reject too-many-sites
+  (freeze (test.splice "(define f X -> (triple (g X) (g X) (g X)))"
+                       "(replace-expressions f (match 2 (g X)) (with a))")))
+(test.reject zero-count
+  (freeze (test.expressions "(replace-expressions f (match 0 (missing X)) (with a))")))
+(test.reject mixed-duplicate
+  (freeze (test.expressions "(replace-expressions f (match 1 (g X)) (with a) (match (g X)) (with b))")))
 (test.reject duplicate-expression
   (freeze (test.expressions "(replace-expressions f (match (g X)) (with a) (match (g X)) (with b))")))
 (test.reject overlapping-expressions

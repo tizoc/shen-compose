@@ -152,9 +152,20 @@ paths through the reader now process the parsed forms.
 ```
 
 Each pair takes one expression on each side. The composer finds all
-matches in the original definition before applying any change. Each
-match must occur exactly once. Duplicate targets and overlapping matches
-stop generation. Use `(original-expression)` inside a replacement to copy
+matches in the original definition before applying any change. By
+default each match must occur exactly once. To replace a known number of
+identical expressions, specify a positive integer before the expression.
+
+```shen
+(replace-expressions read-loop
+  (match 2 (append Bytes [Byte]))
+  (with [Byte | Bytes]))
+```
+
+This pair replaces both occurrences. Generation fails if the expression
+occurs once or three times. Each replacement gets its own original source
+span. Duplicate targets and overlapping matches still stop generation.
+Use `(original-expression)` inside a replacement to copy
 the matched source, including its internal spacing and comments.
 
 Matching compares parsed forms literally, including variable names.

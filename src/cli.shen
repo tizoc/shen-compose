@@ -186,7 +186,7 @@
               (output "~A: ~A files~%" Mode (length Final))))))
 
 (define command
-  ["--version"] -> (output "shen-compose 0.2.0~%")
+  ["--version"] -> (output "shen-compose 0.3.0~%")
   ["--help"] -> (usage)
   Args -> (run-project (options Args)))
 

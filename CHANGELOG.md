@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.3.0]
+
+### Added
+
+- `replace-expressions` accepts an exact count, such as `(match 2 (f X))`.
+  Both occurrences are replaced only if exactly two are found. An ordinary
+  `(match (f X))` still requires exactly one occurrence.
+
 ## [0.2.0]
 
 ### Changed
