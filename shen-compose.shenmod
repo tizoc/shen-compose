@@ -1,0 +1,5 @@
+(shen.module
+  (version 1)
+  (name shen-compose)
+  (sources tc- "src/reindent.shen" "src/compose.shen" "src/cli.shen")
+  (main compose.cli.main))
