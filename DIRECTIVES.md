@@ -33,7 +33,8 @@ contain their changes directly inside the directive.
 | (replace-rule NAME (match RULE) (with RULES)) | Replace one matching rule with one or more new rules. |
 | (insert-rule-before NAME (match RULE) (insert RULES)) | Add rules immediately before the matching rule. |
 | (insert-rule-after NAME (match RULE) (insert RULES)) | Add rules immediately after the matching rule. |
-| (replace-expressions NAME (match EXPR) (with EXPR) ...) | Replace one or more exact subexpressions in a definition. |
+| (replace-expressions KEY (match EXPR) (with EXPR) ...) | Replace exact subexpressions in a keyed form. |
+| (replace-sequences KEY (match [ITEMS]) (with [ITEMS]) ...) | Splice consecutive elements of a bracketed list. |
 | (wrap NAME) | Rename the original definition to NAME/original and install the following definition under NAME. |
 | (insert-before KEY ANCHOR) | Add a new form immediately before the anchor. |
 | (insert-after KEY ANCHOR) | Add a new form immediately after the anchor. |
@@ -169,11 +170,50 @@ Use `(original-expression)` inside a replacement to copy
 the matched source, including its internal spacing and comments.
 
 Matching compares parsed forms literally, including variable names.
-There are no wildcards or variable bindings. The search covers written
-expressions after the definition name, including patterns, guards and
-list data. It skips nodes synthesized by the reader. This works for
-`define`, `defprolog`, `defcc` and `defun`. Prefer a full definition
-when it is easier to read than the individual changes.
+There are no wildcards or variable bindings. The search skips nodes
+synthesized by the reader. Both replacement directives take the same keys
+as whole-form edits, including numbered calls and assignments. They search
+the definition body (including patterns and guards), call arguments,
+assignment value, declaration signature, guarded initializer branches or
+package export list. The key itself stays outside the search.
+
+```shen
+(replace-expressions (set *limit*) (match 10) (with 20))
+(replace-expressions (call configure 2) (match (mode old)) (with (mode new)))
+```
+
+## Replacing list elements
+
+Use `replace-sequences` to change part of a list while inheriting other
+upstream entries. For example, extend a table of alternating names and
+arities, then drop an obsolete entry.
+
+```shen
+(replace-sequences (call initialise-arity-table)
+  (match [release 0])
+  (with [release 0 register-source-form 2 unregister-source-form 1])
+
+  (match [obsolete 1])
+  (with []))
+
+(replace-sequences exports
+  (match [read write])
+  (with [read flush write]))
+```
+
+Both sides must be literal, proper bracketed lists. The match must contain
+at least one element. The replacement contributes only the elements inside
+its brackets. Use `(with [])` to delete a run. To insert items, repeat the
+adjacent entries you want to keep. The replacement is literal, so
+`(original-expression)` applies only to `replace-expressions`.
+
+Matches must be consecutive siblings in a written bracketed list. A nested
+list can be a single element or contain a match of its own. Matches cannot
+cross a `|` tail boundary. Parenthesized calls and explicit `cons` forms
+do not count as bracketed lists. Use `(match 2 [old 1])` to require exactly
+two occurrences. All pairs match the original input simultaneously and
+duplicate or overlapping edits fail. Comments outside the matched spans
+are preserved.
 
 ## Source layout
 

@@ -273,6 +273,54 @@
 (test.reject definition-header
   (freeze (test.expressions "(replace-expressions f (match f) (with g))")))
 
+\\ Expressions use the same keys as whole-form edits. Names stay protected.
+(test.equal keyed-expression
+  (test.bytes "(set state 0) (set state 2) (declare f [A --> B]) (put a 3)")
+  (test.splice "(set state 0) (set state 1) (declare f [A --> A]) (put a 1)"
+    "(replace-expressions (set state 2) (match 1) (with 2))
+     (replace-expressions (declare f) (match [A --> A]) (with [A --> B]))
+     (replace-expressions (call put) (match 1) (with 3))"))
+(test.reject protected-call
+  (freeze (test.splice "(put x 1)" "(replace-expressions (call put) (match put) (with get))")))
+
+(test.equal sequence-splice
+  (test.bytes "(package p [x y] (put symbols [a b 2 c [a b 2] d]))")
+  (test.splice "(package p [x] (put symbols [a b 1 c [a b 1] e]))"
+    "(replace-sequences exports (match [x]) (with [x y]))
+     (replace-sequences (call put)
+       (match 2 [a b 1]) (with [a b 2])
+       (match [e]) (with [d]))"))
+(test.equal sequence-delete
+  (test.bytes "(define f -> [])")
+  (test.splice "(define f -> [a (g 1)])"
+               "(replace-sequences f (match [a (g 1)]) (with []))"))
+(test.equal sequence-parallel
+  (test.bytes "(define f -> [b c | Tail])")
+  (test.splice "(define f -> [a b | Tail])"
+               "(replace-sequences f (match [a]) (with [b]) (match [b]) (with [c]))"))
+(test.equal sequence-comments
+  (test.bytes "(init [x \\ keep
+y c])")
+  (test.splice "(init [x \\ keep
+a b c])" "(replace-sequences (call init) (match [a b]) (with [y]))"))
+(test.reject ambiguous-sequence
+  (freeze (test.splice "(init [a a])" "(replace-sequences (call init) (match [a]) (with []))")))
+(test.reject count-sequence
+  (freeze (test.splice "(init [a])" "(replace-sequences (call init) (match 2 [a]) (with [b]))")))
+(test.reject sequence-overlap
+  (freeze (test.splice "(init [a b c])"
+    "(replace-sequences (call init) (match [a b]) (with [x]) (match [b c]) (with [y]))")))
+(test.reject empty-sequence
+  (freeze (test.splice "(init [a])" "(replace-sequences (call init) (match []) (with [b]))")))
+(test.reject sequence-template
+  (freeze (test.splice "(init [a])" "(replace-sequences (call init) (match [a]) (with b))")))
+(test.reject sequence-improper
+  (freeze (test.splice "(init [a])" "(replace-sequences (call init) (match [a]) (with [b | C]))")))
+(test.reject sequence-cross-tail
+  (freeze (test.splice "(init [a | [b]])" "(replace-sequences (call init) (match [a b]) (with [c]))")))
+(test.reject sequence-explicit-cons
+  (freeze (test.splice "(init (cons a []))" "(replace-sequences (call init) (match [a]) (with [b]))")))
+
 (define test.indent
   Source Expected ->
     (let Output (indent.reindent (test.bytes Source))

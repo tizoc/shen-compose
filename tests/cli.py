@@ -108,4 +108,42 @@ with TemporaryDirectory(prefix="compose test ") as tmp:
     assert out.read_text().split() == ["(package", "example", "[f]", ")"]
     cli(*args)
     assert "keep" in out.read_text()
+
+    # Reviewing two trees compares parsed forms before each layer, without output.
+    previous = root / "previous"
+    previous.mkdir()
+    old = previous / "lib.shen"
+    old.write_text("(package p [f] (define f X -> old) (define untouched -> 1) (init [a b]))")
+    source.write_text("(package p [f g] (define f X -> new) (define untouched -> 2) (init [a b c]))")
+    (root / "common/first.shen").write_text(
+        '(target "lib.shen") (override f) (define f X -> shared) (exports [f h])')
+    second.write_text('(target "lib.shen") (replace-sequences (call init) (match [a b]) (with [b]))')
+    adapt.write_text('(target "lib.shen") (replace-expressions f (match shared) (with port)) '
+                     '(replace-sequences (call init) (match [b]) (with [a]))')
+    review = ("--source", "base", "--file", "lib.shen", "--layer", "common", "--layer", "port",
+              "--review-against", "previous")
+    out.write_bytes(b"untouched")
+    report = cli(*review)
+    assert "hidden" in report and "override f" in report and "override exports" in report
+    assert "common/first.shen" in report and "port/adapt.shen" in report
+    assert report.count("replace-sequences [call init]") == 2
+    assert "untouched" not in report and "replace-expressions f" not in report
+    assert out.read_bytes() == b"untouched"
+    cli(*review, "--list", error="repeated option")
+    cli(*review, "--check", error="repeated option")
+    old.write_text(source.read_text().replace("a b c", "a   b c") + "\n" + r"\\ comment" + "\n")
+    assert not cli(*review).strip()
+    source.write_text("(package p [f g] (define f X -> new) (init [a z]))")
+    assert "replace-sequences" in cli(*review, error="no matching sequence")
+    source.write_text("(package p [f g] (init [a b c]))")
+    assert "removed" in cli(*review, error="missing target")
+    assert out.read_bytes() == b"untouched"
+
+    # Removals hide changes and an insertion depends on its anchor.
+    old.write_text("(define f -> before) (define g -> 0)")
+    source.write_text("(define f -> after) (define g -> 1)")
+    adapt.write_text('(target "lib.shen") (remove f) (insert-after h g) (define h -> 2)')
+    report = cli(*args, "--review-against", "previous")
+    assert "hidden  remove f" in report and "anchor  insert-after g" in report
+    assert out.read_bytes() == b"untouched"
 print("CLI tests passed.")

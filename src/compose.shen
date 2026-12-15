@@ -3,7 +3,7 @@
 \\ between consecutive forms so leading comments travel with their form.
 (package compose [shen indent.reindent indent.rule-tail target override insert-before insert-after
                   wrap prepend-rules append-rules replace-rule insert-rule-before insert-rule-after
-                  move-after remove exports add-file default call replace-expressions original-expression
+                  move-after remove exports add-file default call replace-expressions replace-sequences original-expression
                   match with insert original-rule ...]
 
 (define lf
@@ -74,9 +74,9 @@
     [[F File [remove Key] []] | (instructions F File Fs Ns)]
   F File [[move-after Key Anchor] | Fs] [_ | Ns] ->
     [[F File [move-after Key Anchor] []] | (instructions F File Fs Ns)]
-  F File [[replace-expressions Key | Pairs] | Fs] [[_ _ _ _ | Nodes] | Ns] ->
-    [[F File [replace-expressions Key] [Pairs Nodes]] | (instructions F File Fs Ns)]
-    where (cons? Pairs)
+  F File [[Op Key | Pairs] | Fs] [[_ _ _ _ | Nodes] | Ns] ->
+    [[F File [Op Key] [Pairs Nodes]] | (instructions F File Fs Ns)]
+    where (and (element? Op [replace-expressions replace-sequences]) (cons? Pairs))
   F File [[Op Key [match | Anchor] [Label | Extra]] | Fs]
          [[_ _ _ _ _ [_ To [_ From | _] | _]] | Ns] ->
     [[F File [Op Key] [Anchor Extra (between From To)]] | (instructions F File Fs Ns)]
@@ -232,17 +232,20 @@
 
 \\ Index the replacement templates by exact, unexpanded expression.
 (define expression-edits
-  [] [] -> []
-  [[match X] | Rest] Ns -> (expression-edits [[match 1 X] | Rest] Ns)
-  [[match N _] | _] _ ->
+  _ [] [] -> []
+  Op [[match X] | Rest] Ns -> (expression-edits Op [[match 1 X] | Rest] Ns)
+  _ [[match N _] | _] _ ->
     (error "expected a positive match count, got ~S" N)
     where (not (and (number? N) (integer? N) (> N 0)))
-  [[match N X] [with Y] | Rest] [_ [_ _ _ Node] | Ns] ->
-    (let More (expression-edits Rest Ns)
-      (if (empty? (assoc X More))
-          [[X N Y Node] | More]
-          (error "duplicate expression match ~S" X)))
-  _ _ -> (error "expected (match [COUNT] EXPR) (with EXPR) pairs"))
+  Op [[match N X] [with Y] | Rest] [Match [_ _ _ Node] | Ns] ->
+    (let Pattern (if (= Op replace-sequences)
+                     (sequence-pattern X (hd (reverse Match)) Y Node)
+                     X)
+         More (expression-edits Op Rest Ns)
+      (if (empty? (assoc Pattern More))
+          [[Pattern N Y Node] | More]
+          (error "duplicate ~A match ~S" (edit-kind Op) Pattern)))
+  _ _ _ -> (error "expected (match [COUNT] EXPR) (with EXPR) pairs"))
 
 \\ Collect positions in source order before changing anything. Descend
 \\ through synthesized list nodes, but only match written expressions.
@@ -255,13 +258,17 @@
           [[X From To] | Rest]
           Rest)))
 
+(define edit-kind
+  replace-sequences -> "sequence"
+  replace-expressions -> "expression")
+
 (define check-sites
-  [] _ -> true
-  [[X N | _] | Edits] Sites ->
+  _ [] _ -> true
+  Kind [[X N | _] | Edits] Sites ->
     (let Found (site-count X Sites 0)
-      (cases (= Found N) (check-sites Edits Sites)
-             (= N 1) (if (= Found 0) (error "no matching expression ~S" X)
-                                     (error "ambiguous expression ~S" X))
+      (cases (= Found N) (check-sites Kind Edits Sites)
+             (= N 1) (if (= Found 0) (error "no matching ~A ~S" Kind X)
+                                     (error "ambiguous ~A ~S" Kind X))
              true (error "expected ~A matches for ~S, found ~A" N X Found))))
 
 (define site-count
@@ -297,15 +304,70 @@
     where (cons? From)
   _ _ _ -> (error "missing replacement expression position"))
 
+\\ A written bracket list is a chain of cons forms. Only its first cons
+\\ has a position. A positioned tail after | starts a separate expression.
+(define sequence-items
+  [] [_ _] -> []
+  [cons X Tail] [_ _ _ _ [[] [] | Ns]] -> [X | (sequence-items Tail [[] [] | Ns])]
+  _ _ -> (error "expected a proper bracketed sequence"))
+
+(define sequence-pattern
+  X M Y N ->
+    (let Checked (sequence-items Y N)
+      (sequence-items X M))
+    where (and (cons? X) (bracketed? (hd M)) (bracketed? (hd N)))
+  _ _ _ _ -> (error "expected a nonempty bracketed match and a bracketed replacement"))
+
+(define bracketed?
+  [91 | _] -> true
+  _ -> false)
+
+\\ Match only siblings. Return the source tail just after the final item.
+(define sequence-end
+  [X] [cons X _] [_ [From End | _] _] -> [End] where (cons? From)
+  [X | More] [cons X Tail] [_ _ [[] [] | Ns]] -> (sequence-end More Tail Ns)
+  _ _ _ -> [])
+
+(define sequence-hits
+  [] _ _ -> []
+  [[Pattern | _] | More] Form Children ->
+    (let End (sequence-end Pattern Form Children)
+         Rest (sequence-hits More Form Children)
+      (if (empty? End) Rest
+          (let Start (hd (hd (tl Children)))
+            (if (empty? Start) Rest [[Pattern Start (hd End)] | Rest])))))
+
+(define sequence-sites
+  _ [] [] -> []
+  Edits [Form | Fs] [[From _ | Children] | Ns] ->
+    (let Here (if (and (cons? Children) (or (empty? From) (bracketed? From)))
+                  (sequence-hits Edits Form Children) [])
+         Nested (if (empty? Children) [] (sequence-sites Edits Form Children))
+      (append Here (append Nested (sequence-sites Edits Fs Ns)))))
+
+(define sequence-bytes
+  [_ _ _ [[91 | From] To | _]] -> (take-n (- (- (length From) (length To)) 1) From))
+
+\\ Keep the key out of the search. A package export list is itself the body.
+(define edit-body
+  exports Forms -> Forms
+  [call | _] [[[_ | Body]] [[_ _ _ | Nodes]]] -> [Body Nodes]
+  _ [[[_ _ | Body]] [[_ _ _ _ | Nodes]]] -> [Body Nodes])
+
 (define change-definition
-  replace-expressions Key Parts Bytes [[[Kind Key | Body]] [[_ _ _ _ | Nodes]]] [Pairs Positions] ->
-    (let Edits (expression-edits Pairs Positions)
-         Sites (expression-sites Edits Body Nodes)
-         Checked (check-sites Edits Sites)
+  Op Key Parts Bytes Forms [Pairs Positions] ->
+    (let Edits (expression-edits Op Pairs Positions)
+         Body (edit-body Key Forms)
+         Seq? (= Op replace-sequences)
+         Sites (if Seq?
+                   (sequence-sites Edits (hd Body) (hd (tl Body)))
+                   (expression-sites Edits (hd Body) (hd (tl Body))))
+         Checked (check-sites (edit-kind Op) Edits Sites)
          New (splice-expressions Bytes [] Sites
-               (/. X Start End (render-expression (assoc X Edits) Start End)))
+               (/. X Start End (if Seq? (sequence-bytes (assoc X Edits))
+                                       (render-expression (assoc X Edits) Start End))))
       (replace-at override Key New Parts))
-    where (element? Kind [define defun defcc defprolog])
+    where (element? Op [replace-expressions replace-sequences])
   wrap Key Parts Bytes [[[define Key | Old]] [[_ _ _ [From To | _] | _]]] [Extra Body Alias] ->
     (let Checked (split-rules define (head-size define Old) Extra)
       (wrapped Key Parts Bytes From To Body Alias))
@@ -332,7 +394,7 @@
           (error "missing target ~S" Key)
           (let Bytes (hd (tl Pair))
             (change-definition Op Key Parts Bytes (read-forms Bytes) Value))))
-    where (or (anchored? Op) (element? Op [wrap prepend-rules append-rules replace-expressions]))
+    where (or (anchored? Op) (element? Op [wrap prepend-rules append-rules replace-expressions replace-sequences]))
   [Op Key] Value Parts -> (replace-at Op Key Value Parts) where (element? Op [override remove])
   [move-after Key Anchor] _ Parts ->
     (let Remaining (replace-at remove Key [] Parts)
@@ -426,6 +488,46 @@
          Unique (check-names Names)
          Checked (check-edits Edits Names)
       (map (/. Name (apply-file Name Files (for-file Name Edits))) Names)))
+
+\\ Compare the input to a layer before any of its edits can hide a change.
+\\ Report insertions only when their key collides or their anchor changes.
+(define review-key
+  Old New Key ->
+    (let A (assoc Key Old)
+         B (assoc Key New)
+      (cases (= A B) []
+             (empty? A) "added"
+             (empty? B) "removed"
+             (= (raw (hd (tl A))) (raw (hd (tl B)))) []
+             true "changed")))
+
+(define review-target
+  Old New F File Op Key Role ->
+    (let Change (review-key Old New Key)
+      (if (empty? Change) [] [[F File Op Role Key Change]])))
+
+(define review-edit
+  Old New [F File [Op Key Anchor] _] ->
+    (append (review-target Old New F File Op Key "target")
+            (review-target Old New F File Op Anchor "anchor"))
+  Old New [F File [Op Key] _] ->
+    (review-target Old New F File Op Key
+      (if (element? Op [override remove]) "hidden" "target")))
+
+(define review-file
+  _ _ [] -> []
+  [Name A] [Name B] Edits ->
+    (let Old (split-package A (read-forms A))
+         New (split-package B (read-forms B))
+      (mapcan (/. Edit (review-edit Old New Edit)) Edits))
+    where (not (= A B))
+  _ _ _ -> [])
+
+(define review-edits
+  Old New Edits ->
+    (mapcan (/. File (let Name (hd File)
+                       (review-file (assoc Name Old) File (for-file Name Edits))))
+            New))
 
 (define apply-layers
   Files [] -> Files

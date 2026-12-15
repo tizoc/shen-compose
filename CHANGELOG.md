@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.4.0]
+
+### Added
+
+- `replace-sequences` edits consecutive elements in bracketed lists with
+  exact match counts, including insertions and deletions.
+- Expression and sequence edits accept keyed forms such as `(call put)`,
+  `(set *limit*)`, `(declare f)` and `exports`.
+- `--review-against DIR` reports upstream changes to edited forms and
+  anchors before applying each layer, without writing files.
+
 ## [0.3.0]
 
 ### Added

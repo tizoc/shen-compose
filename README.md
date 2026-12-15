@@ -145,6 +145,39 @@ when you remove them from the project. To catch unexpected outputs or missing
 or unlisted inputs, append `--inventory INPUTS... -- OUTPUTS...` with the
 filenames from each directory.
 
+### Reviewing an upstream upgrade
+
+Before regenerating, compare the forms your project edits in the new
+source tree with their previous versions.
+
+```sh
+shen-compose --config compose.shen --source new/Sources --review-against old/Sources
+```
+
+The report names each affected file, change, role, operation, key and
+feature. For example, an upstream change to a function you override may
+need to be carried into the replacement by hand.
+
+```text
+types.shen  changed  hidden  override variancy  modifications/signatures.shen
+core.shen  changed  target  append-rules factor-recognisors  modifications/compiler-fixes.shen
+```
+
+- `hidden` marks a full override or removal.
+- `target` marks other edited forms, including changes outside a matched rule.
+- `anchor` marks the reference point for an insertion or move.
+
+The comparison ignores comments, whitespace and unrelated forms. Both
+trees must contain the configured input files. Review file additions and
+removals separately. Each layer sees the results of earlier layers on
+both trees. Earlier layers must therefore apply to both inputs. The last
+layer only needs to apply to the new tree.
+
+Review writes no files and needs no output directory. A change alone
+does not fail the command. Normal composition errors still fail after
+the affected forms for that layer have been reported. Use a source diff
+to inspect the changes and `--check` separately to verify generated files.
+
 ## Portable Shen API
 
 Load `src/reindent.shen` followed by `src/compose.shen`. If your port doesn't

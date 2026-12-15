@@ -1,9 +1,9 @@
 \\ Paths, project configuration and file I/O belong to the CLI.
-(package compose.cli [shen compose.apply-edits compose.check-names compose.generate compose.layer-edits compose.lf compose.only-changed compose.raw
+(package compose.cli [shen compose.apply-edits compose.check-names compose.generate compose.layer-edits compose.lf compose.only-changed compose.raw compose.review-edits
                       *argv* source files layer features reindent only-changed]
 
 (define usage
-  -> (output "Usage: shen-compose [--config FILE] [--check | --list] [OPTIONS]
+  -> (output "Usage: shen-compose [--config FILE] [--check | --list | --review-against DIR] [OPTIONS]
        shen-compose --source DIR --file NAME ... --layer DIR ... --output DIR
 
   --config FILE     Read project data (default compose.shen)
@@ -15,6 +15,7 @@
   --reindent        Format .shen files after all layers
   --check           Verify generated files without writing
   --list            Show edits in layer order without writing
+  --review-against DIR  Compare affected forms with an earlier input tree without writing
   --inventory INPUTS... -- OUTPUTS...   Check directory listings (last option)
   --help            Show this message
   --version         Print version
@@ -29,6 +30,7 @@
 (define options
   [] -> []
   ["--check" | More] -> [[mode "check"] | (options More)]
+  ["--review-against" Dir | More] -> [[mode "review"] [previous Dir] | (options More)]
   ["--list" | More] -> [[mode "list"] | (options More)]
   ["--only-changed" | More] -> [[only-changed] | (options More)]
   ["--reindent" | More] -> [[reindent] | (options More)]
@@ -103,14 +105,22 @@
 (define describe
   [F File Op _] -> (output "~A  ~A  ~S~%" F File Op))
 
+(define report
+  [F File Op Role Key Change] ->
+    (output "~A  ~A  ~A  ~A ~S  ~A~%" File Change Role Op Key F))
+
 (define layers
-  _ Files [] -> Files
-  Mode Files [Dir | More] ->
+  _ Files _ [] -> Files
+  Mode Files Old [Dir | More] ->
     (let Manifest (compose.raw (read-bytes (path Dir "manifest.shen")))
          Edits (compose.layer-edits (layer-files Dir Manifest))
+         Review (if (= Mode "review")
+                    (map (fn report) (compose.review-edits Old Files Edits)) [])
          Result (compose.apply-edits Files Edits)
          Shown (if (= Mode "list") (map (fn describe) Edits) [])
-      (layers Mode Result More)))
+         Prior (if (and (= Mode "review") (cons? More))
+                   (compose.apply-edits Old Edits) [])
+      (layers Mode Result Prior More)))
 
 (define check-inventory
   [] _ _ -> true
@@ -160,6 +170,9 @@
           skip
           (write-bytes Result (open Path out)))))
 
+(define read-input
+  Dir Names -> (map (/. Name [Name (read-bytes (path Dir Name))]) Names))
+
 (define run-project
   Args ->
     (let Mode (option mode Args "write")
@@ -168,25 +181,27 @@
          Names (filenames Settings)
          Unique (compose.check-names Names)
          Source (root source Args Settings)
-         Out (root output Args Settings)
+         Out (if (= Mode "review") "" (root output Args Settings))
          Explicit (collect layer Args)
          Order (if (empty? Explicit) (collect layer Settings) Explicit)
          Check (if (empty? Order) (error "no layers specified") true)
-         Input (map (/. Name [Name (read-bytes (path Source Name))]) Names)
-         Composed (layers Mode Input Order)
+         Input (read-input Source Names)
+         Old (if (= Mode "review")
+                 (read-input (root previous Args []) Names) [])
+         Composed (layers Mode Input Old Order)
          Changed (if (element? [only-changed] (append Settings Args))
                      (fragments Input Composed)
                      Composed)
          Listed (check-inventory (option listing Args []) Names (map (fn hd) Changed))
          Final (if (element? [reindent] (append Settings Args)) (map (fn format-file) Changed) Changed)
-      (if (= Mode "list")
+      (if (element? Mode ["list" "review"])
           done
           (do (if (and (= Mode "write") (= Source Out)) (error "output must differ from source") true)
               (map (/. Entry (publish Mode Out (hd (tl Project)) Entry)) Final)
               (output "~A: ~A files~%" Mode (length Final))))))
 
 (define command
-  ["--version"] -> (output "shen-compose 0.3.0~%")
+  ["--version"] -> (output "shen-compose 0.4.0~%")
   ["--help"] -> (usage)
   Args -> (run-project (options Args)))
 
