@@ -5,9 +5,9 @@ BIN := build/shen-compose$(EXE)
 .PHONY: all test
 all: $(BIN)
 
-$(BIN): shen-compose.shenmod $(wildcard src/*.shen)
+$(BIN): Makefile shen-compose.shenmod $(wildcard src/*.shen)
 	mkdir -p build
-	"$(SHEN_JIT)" build shen-compose.shenmod -o "$@"
+	"$(SHEN_JIT)" build shen-compose.shenmod --closed -o "$@"
 
 test: $(BIN)
 	"$(SHEN_JIT)" script tests/test-composition.shen

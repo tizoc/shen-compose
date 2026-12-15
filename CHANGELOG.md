@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Changed
+
+- Local and release builds now use Shen/JIT’s `--closed` option to omit the
+  compiler and unused functions. On macOS ARM64 the standalone executable
+  shrank from 1.96 MiB to 399 KiB. CLI usage and the Shen API are unchanged.
+
 ## [0.1.0]
 
 ### Added

@@ -35,7 +35,7 @@ exe = Path("build") / ("shen-compose" + suffix)
 exe.parent.mkdir(exist_ok=True)
 
 run([jit, "script", "tests/test-composition.shen"], check=True)
-run([jit, "build", "shen-compose.shenmod", "-o", exe], check=True)
+run([jit, "build", "shen-compose.shenmod", "--closed", "-o", exe], check=True)
 run([sys.executable, "tests/cli.py", exe], check=True)
 if platform.endswith("-static"):
     headers = check_output(["readelf", "-l", "-d", exe], text=True)
